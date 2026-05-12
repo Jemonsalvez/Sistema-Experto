@@ -1,0 +1,135 @@
+import tkinter as tk
+from tkinter import ttk, messagebox
+import clips
+
+def evaluar_caso():
+    # 1. Capturar los datos de la interfaz gráfica
+    fallo = combo_fallo.get()
+    costas = combo_costas.get()
+    dolo = combo_dolo.get()
+    
+    # Validación básica
+    if not fallo:
+        messagebox.showwarning("Faltan datos", "Por favor, seleccione el Tipo de Fallo.")
+        return
+    if fallo == "Favorable" and not costas:
+        messagebox.showwarning("Faltan datos", "Por favor, indique si hay condena en costas.")
+        return
+    if fallo == "Desfavorable" and not dolo:
+        messagebox.showwarning("Faltan datos", "Por favor, indique si existe evidencia de dolo o culpa.")
+        return
+
+    # 2. Inicializar el entorno de CLIPS
+    env = clips.Environment()
+    env.clear() # Limpiar ejecuciones anteriores
+    
+    # 3. Definir las reglas lógicas en sintaxis CLIPS
+    reglas = """
+    (defrule r1_cobro_costas
+        (fallo "Favorable")
+        (costas "Si")
+        =>
+        (assert (accion "Iniciar trámite de remisión de documentación para cobro de costas procesales.")))
+        
+    (defrule r2_archivo_favorable
+        (fallo "Favorable")
+        (costas "No")
+        =>
+        (assert (accion "Proceder al archivo del proceso judicial.")))
+        
+    (defrule r3_accion_repeticion
+        (fallo "Desfavorable")
+        (dolo "Si")
+        =>
+        (assert (accion "Iniciar análisis de procedencia de la acción de repetición.")))
+        
+    (defrule r4_archivo_desfavorable
+        (fallo "Desfavorable")
+        (dolo "No")
+        =>
+        (assert (accion "Proceder al archivo del proceso judicial.")))
+    """
+    env.build(reglas)
+    
+    # 4. Insertar los hechos (facts) basados en la selección del usuario
+    env.assert_string(f'(fallo "{fallo}")')
+    
+    # Solo insertamos costas o dolo dependiendo del tipo de fallo para no confundir al motor
+    if fallo == "Favorable":
+        env.assert_string(f'(costas "{costas}")')
+    elif fallo == "Desfavorable":
+        env.assert_string(f'(dolo "{dolo}")')
+        
+    # 5. Ejecutar el motor de inferencia
+    env.run()
+    
+    # 6. Extraer y mostrar el resultado
+    resultado_final = "No se encontraron reglas coincidentes para estos datos."
+    for fact in env.facts():
+        if fact.template.name == 'accion':
+            resultado_final = fact[0]
+            break
+            
+    # Mostrar el resultado en la interfaz
+    lbl_resultado.config(text=f"Recomendación del Sistema:\n\n{resultado_final}", fg="#0052cc")
+
+def actualizar_opciones(event=None):
+    # Función para habilitar/deshabilitar menús según el fallo
+    if combo_fallo.get() == "Favorable":
+        combo_costas.config(state="readonly")
+        combo_dolo.set("")
+        combo_dolo.config(state="disabled")
+    elif combo_fallo.get() == "Desfavorable":
+        combo_dolo.config(state="readonly")
+        combo_costas.set("")
+        combo_costas.config(state="disabled")
+
+# --- CONSTRUCCIÓN DE LA INTERFAZ GRÁFICA (TKINTER) ---
+
+# Crear ventana principal
+root = tk.Tk()
+root.title("SE-CAPF: Acciones Post-Fallo (Municipio de Envigado)")
+root.geometry("550x450")
+root.configure(padx=20, pady=20)
+
+# Estilos
+style = ttk.Style()
+style.theme_use('clam')
+
+# Título de la App
+lbl_titulo = tk.Label(root, text="Sistema Experto Post-Fallo (SE-CAPF)", font=("Arial", 16, "bold"))
+lbl_titulo.pack(pady=(0, 15))
+
+# Frame para los inputs
+frame_inputs = ttk.LabelFrame(root, text="Datos del Expediente", padding=(10, 10))
+frame_inputs.pack(fill="x", pady=10)
+
+# Input: Tipo de Fallo
+ttk.Label(frame_inputs, text="1. Tipo de Fallo:").grid(row=0, column=0, sticky="w", pady=5)
+combo_fallo = ttk.Combobox(frame_inputs, values=["Favorable", "Desfavorable"], state="readonly", width=25)
+combo_fallo.grid(row=0, column=1, padx=10, pady=5)
+combo_fallo.bind("<<ComboboxSelected>>", actualizar_opciones)
+
+# Input: Condena en Costas
+ttk.Label(frame_inputs, text="2. ¿Condena en Costas?").grid(row=1, column=0, sticky="w", pady=5)
+combo_costas = ttk.Combobox(frame_inputs, values=["Si", "No"], state="disabled", width=25)
+combo_costas.grid(row=1, column=1, padx=10, pady=5)
+
+# Input: Dolo o Culpa Grave
+ttk.Label(frame_inputs, text="3. ¿Evidencia de Dolo/Culpa?").grid(row=2, column=0, sticky="w", pady=5)
+combo_dolo = ttk.Combobox(frame_inputs, values=["Si", "No"], state="disabled", width=25)
+combo_dolo.grid(row=2, column=1, padx=10, pady=5)
+
+# Botón de Evaluación
+btn_evaluar = tk.Button(root, text="Analizar Expediente", command=evaluar_caso, bg="#0052cc", fg="white", font=("Arial", 12, "bold"))
+btn_evaluar.pack(pady=20)
+
+# Frame para el resultado
+frame_resultado = ttk.Frame(root)
+frame_resultado.pack(fill="both", expand=True)
+
+lbl_resultado = tk.Label(frame_resultado, text="Esperando datos para emitir recomendación...", font=("Arial", 11), wraplength=450, justify="center")
+lbl_resultado.pack(pady=20)
+
+# Iniciar la aplicación
+root.mainloop()
